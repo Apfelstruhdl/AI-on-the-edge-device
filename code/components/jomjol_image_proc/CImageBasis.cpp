@@ -420,7 +420,7 @@ void CImageBasis::EmptyImage()
 }
 
 
-void CImageBasis::LoadFromMemory(stbi_uc *_buffer, int len)
+bool CImageBasis::LoadFromMemory(stbi_uc *_buffer, int len, bool _rebootOnFailure)
 {
     RGBImageLock();
 
@@ -433,7 +433,10 @@ void CImageBasis::LoadFromMemory(stbi_uc *_buffer, int len)
     bpp = channels;
     ESP_LOGD(TAG, "Image loaded from memory: %d, %d, %d", width, height, channels);
     
-    if ((width * height * channels) == 0)
+    // A failed decode can leave the header's dimensions set, so check the buffer as well
+    bool loaded = (rgb_image != NULL) && ((width * height * channels) != 0);
+
+    if (!loaded && _rebootOnFailure)
     {
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Image with size 0 loaded --> reboot to be done! "
                 "Check that your camera module is working and connected properly.");
@@ -442,6 +445,8 @@ void CImageBasis::LoadFromMemory(stbi_uc *_buffer, int len)
         doReboot();
     }
     RGBImageRelease();
+
+    return loaded;
 }
 
 

@@ -1,7 +1,7 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
-- Every image a reading is taken from is now checked against a second capture. A marginal camera connection occasionally delivers a torn (a band shifted sideways), truncated (bottom part black) or banded frame that still decodes and can be read as a plausible but wrong value. When the two captures disagree, a third one decides which frame is kept, and a warning is logged. Costs one extra capture and decode per round (well under a second)
+- Every image a reading is taken from is now checked against a second capture. A marginal camera connection occasionally delivers a torn (a band shifted sideways), truncated (bottom part black) or banded frame that still decodes and can be read as a plausible but wrong value. When the two captures disagree, a third one decides which frame is kept, and a warning is logged. A capture that cannot be decoded at all is treated the same way instead of rebooting the device; only a camera that keeps failing still triggers the reboot. Costs one extra capture and decode per round (well under a second)
 - Fix for PSRAM allocation [#4183](https://github.com/jomjol/AI-on-the-edge-device/pull/4183)
 - fix(http): web server hangs, cross-task races and leaks in the HTTP handlers [#4182](https://github.com/jomjol/AI-on-the-edge-device/pull/4182)
 - perf(alignment): integer SSD in CFindTemplate::FindTemplate [#4181](https://github.com/jomjol/AI-on-the-edge-device/pull/4181)

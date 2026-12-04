@@ -668,15 +668,15 @@ static bool captureFrameFingerprint(FrameFingerprint *_fp, CImageBasis **_keep)
 
     CImageBasis *frame = new CImageBasis("frameCheck");
 
-    if (frame)
-    {
-        frame->LoadFromMemory(fb->buf, fb->len);
-    }
+    // A frame that cannot be decoded at all is the extreme case of a corrupted capture: report it as
+    // a failed capture instead of rebooting
+    bool decoded = frame && frame->LoadFromMemory(fb->buf, fb->len, false);
 
     esp_camera_fb_return(fb);
 
-    if (!frame)
+    if (!decoded)
     {
+        delete frame;
         return false;
     }
 
@@ -692,6 +692,30 @@ static bool captureFrameFingerprint(FrameFingerprint *_fp, CImageBasis **_keep)
     }
 
     return true;
+}
+
+/* The first capture could not be decoded at all. Take the next capture instead of rebooting; only a
+ * camera that keeps failing still needs the reboot. */
+static bool replaceUndecodableFrame(CImageBasis *_Image)
+{
+    for (int capture = 2; capture <= 3; ++capture)
+    {
+        FrameFingerprint fp;
+        CImageBasis *replacement = NULL;
+
+        if (captureFrameFingerprint(&fp, &replacement))
+        {
+            copyFrame(replacement, _Image);
+            delete replacement;
+            psram_reset_shared_stbi_memory();
+
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Frame check: first capture could not be decoded, using capture " +
+                                                   std::to_string(capture));
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /* A marginal camera connection occasionally delivers a torn, truncated or banded frame that still
@@ -794,11 +818,15 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay, bool veri
         loadNextDemoImage(fb);
     }
 
+    bool checkFrame = verifyFrame && !CCstatus.DemoMode;
+    bool decoded = false;
     CImageBasis *tmpImage = new CImageBasis("tmpImage");
 
     if (tmpImage)
     {
-        tmpImage->LoadFromMemory(fb->buf, fb->len);
+        // With the frame check, an undecodable frame is replaced by the next capture below instead of
+        // rebooting right away
+        decoded = tmpImage->LoadFromMemory(fb->buf, fb->len, !checkFrame);
     }
     else
     {
@@ -819,13 +847,30 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay, bool veri
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, _zw);
 #endif
 
-        copyFrame(tmpImage, _Image);
+        if (decoded)
+        {
+            copyFrame(tmpImage, _Image);
+        }
         delete tmpImage;
 
         // Still under the same (flash) light: confirm the frame with further captures
-        if (verifyFrame && !CCstatus.DemoMode)
+        if (checkFrame)
         {
-            VerifyCapturedFrame(_Image);
+            if (decoded || replaceUndecodableFrame(_Image))
+            {
+                VerifyCapturedFrame(_Image);
+            }
+            else
+            {
+                LEDOnOff(false);   // Status-LED off
+                LightOnOff(false); // Flash-LED off
+
+                LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Frame check: no capture could be decoded --> reboot to be done! "
+                                                        "Check that your camera module is working and connected properly.");
+                doReboot();
+
+                return ESP_FAIL;
+            }
         }
     }
 
